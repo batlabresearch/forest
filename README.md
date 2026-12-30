@@ -1,4 +1,4 @@
-# Forest World
+# Forest Town
 
 [![꽃이 핀 숲속 나무집에 사는 다람쥐와 파랑새와 고슴도치와 꿀벌과 나비](share.jpg)](https://batlabresearch.github.io/forest/)
 
