@@ -5,7 +5,9 @@ import { hear, crew } from './roam.js';
 import { TREES } from './world.js';
 import { speaker, keepSound } from './hub.js';
 import { store } from './store.js';
-let ac = null, unlock = () => {}, duckTo = () => {};
+let ac = null, unlock = () => {}, duckTo = () => {}, cutOff = () => {};
+/** 화면을 새로 열기 전에: 소리 장치는 마켓의 것이라 저절로 멈추지 않는다 */
+export const stopSound = () => cutOff();
 /** 말소리가 쓰는 소리 장치 */
 export const ctx = () => ac;
 /** 손가락을 뗀 순간(touchend, click)이나 자판에서만 부른다: 아이폰은 그때만 소리를 허락함 */
@@ -62,6 +64,12 @@ export function forestSound(cam) {
   const fade = (g) => { if (!out) return; const t = ctx.currentTime; out.gain.cancelScheduledValues(t); out.gain.setTargetAtTime(g * 2.3 * (store.sound ? 1 : 0), t, g ? 0.5 : 0.06); };
   unlock = () => { start(); }; duckTo = (g) => calm && calm.gain.setTargetAtTime(g, ctx.currentTime, g < 1 ? 0.05 : 0.35);
   for (const k in V.GAME) sfx[k] = (g = 1) => { window.__fx?.push(k); const b = bank['g-' + k]?.[0]; if (!ctx || !out || !b) return; const s = new AudioBufferSourceNode(ctx, { buffer: b, playbackRate: rnd(0.97, 1.03) }), n = new GainNode(ctx, { gain: V.GAME[k][0] * g }); s.connect(n).connect(calm ? out : ctx.destination); if (wet && /open|nut|boo|win|right/.test(k)) n.connect(new GainNode(ctx, { gain: 0.3 })).connect(wet); s.start(); };
+  cutOff = () => calm?.disconnect();
+  /** 자장가: 작은 별, 오르골 소리로 */
+  sfx.sleep = () => {
+    if (!store.sound) return; window.__fx?.push('sleep'); if (!ctx || !out) return; const C = [523.25, 587.33, 659.26, 698.46, 783.99, 880], n = [0, 0, 4, 4, 5, 5, 4, -1, 3, 3, 2, 2, 1, 1, 0, -1, 4, 4, 3, 3, 2, 2, 1, -1, 4, 4, 3, 3, 2, 2, 1, -1, 0, 0, 4, 4, 5, 5, 4, -1, 3, 3, 2, 2, 1, 1, 0], t0 = ctx.currentTime + 0.05;
+    n.forEach((k, i) => { if (k >= 0) for (const [m, len, v] of [[1, 1.5, 0.042], [2, 0.8, 0.009], [6.27, 0.16, 0.007]]) { const t = t0 + i * 0.46, w = new OscillatorNode(ctx, { frequency: C[k] * m }), g = new GainNode(ctx, { gain: 0 }); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.008); g.gain.exponentialRampToValueAtTime(0.0002, t + len); w.connect(g).connect(out); w.start(t); w.stop(t + len + 0.02); } });
+  };
   const sing = (a, dur) => { a.q.voice = dur; };
   /** 매 프레임: 벌의 날개 소리와 새들의 노래 */
   function update(dt) {

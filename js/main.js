@@ -11,9 +11,10 @@ import { buildWorld } from './world.js';
 import { farForest } from './plants.js';
 import { buildHomes, effects } from './homes.js';
 import { crew, stage } from './roam.js';
-import { forestSound, wake, sfx } from './sound.js';
+import { forestSound, wake, sfx, stopSound } from './sound.js';
+import { day, night, tired, bedtime, keepTime } from './day.js';
 import { useLang, lang } from './lang.js';
-import { loadVoice, hush, say } from './voice.js';
+import { loadVoice, hush, say, talking } from './voice.js';
 import { hub, inside, me, toMarket, marketButton } from './hub.js';
 import { NAMES } from './data.js';
 import { store, GAMES, HOME } from './store.js';
@@ -98,6 +99,12 @@ try {
   // ── 놀이의 차례
   let turn = 0, round = 0, lv = 1; const told = new Set(), nap = (ms) => new Promise((r) => setTimeout(r, window.__fast ? 20 : ms)), veil = async (on) => { $('#veil').classList.toggle('on', on); await nap(430); };
   const goHome = (greet) => { turn++; hush(); K.stop(); stage.on = false; around.visible = false; clearing(false); game = null; body.dataset.scene = 'home'; ui.dots(-1); K.fit = null; homeView(true); if (greet) say(greet); };
+  /** 하루 놀이가 끝나면: 모두 집으로 돌아가 눈을 감는다. 깨어나는 것은 부모 화면에서 */
+  const BED = { soon: 'The forest friends are getting sleepy. You can play one more game!', night: 'The forest friends are sleepy now. Good night!', hush: 'Hush. The forest friends are sleeping. See you tomorrow!', bye: 'See you tomorrow!' };
+  function sleep() {
+    if (night()) return; if (body.dataset.scene !== 'home') goHome(); turn++; hush(); drag = null; body.dataset.scene = 'night'; let down = false;
+    return bedtime({ text: BED, nap: () => { down = true; for (const g of GAMES) state[HOME[g]].status = 'idle'; }, heads: () => (down ? doors.map(({ h }) => at(vv.copy(h.anchor), cam)).filter((q) => q.x > 0 && q.x < W && q.y > 60) : []) });
+  }
   async function enter(g) {
     if (game || body.dataset.scene !== 'home') return; const my = ++turn; game = g; round = 0; lv = store.level(g); wake(); sfx.tap(); hush(); body.dataset.scene = 'go'; const h = homes[HOME[g]].cam; K.look({ t: h.t.clone(), az: Math.atan2(h.p.x - h.t.x, h.p.z - h.t.z), el: 0.12, dist: h.p.distanceTo(h.t) * Math.max(1, 0.95 / cam.aspect) });
     await Promise.all([say(`{${HOME[g]}}!`), nap(1500)]); if (my !== turn) return; PLAY[g].start(lv); run(my, !told.has(g + lv));
@@ -106,7 +113,7 @@ try {
   async function run(my, teach) {
     const G = PLAY[game]; for (; round < 3; round++) { await veil(true); if (my !== turn) return; K.stop(); stage.on = true; around.visible = false; for (const a of crew) a.release(); clearing(true); G.scene(lv, round); for (const a of K.cast.hogs) if (!a.scripted) a.q.visible = false; body.dataset.scene = 'play'; ui.dots(round); await nap(120); await veil(false); if (my !== turn) return;
       if (teach) { teach = false; told.add(game + lv); await guide(G.guide(lv), () => my !== turn); if (my !== turn) return; } await G.play(lv, round); if (my !== turn) return; ui.dots(round + 1); sfx.star(); await K.wait(0.7); if (my !== turn) return; }
-    sfx.win(); store.done[game]++; store.save(); const id = HOME[game], bye = G.bye; await say('That was fun!'); if (my !== turn) return; await veil(true); goHome(); my = turn; await veil(false); fx[id].burst(); sfx.hearts(); await say(bye); if (my !== turn) return; await say('Who do you want to play with next?');
+    sfx.win(); store.done[game]++; store.save(); const id = HOME[game], bye = G.bye; await say('That was fun!'); if (my !== turn) return; await veil(true); goHome(); my = turn; await veil(false); fx[id].burst(); sfx.hearts(); await say(bye); if (my !== turn) return; if (tired()) return sleep(); await say('Who do you want to play with next?');
   }
   $('#back').onclick = () => { sfx.tap(); veil(false); goHome('Who do you want to play with next?'); };
   $('#help').onclick = () => { sfx.tap(); if (body.dataset.scene === 'home') { hush(); say('Tap a friend to play.'); return; } if (body.dataset.scene !== 'play') return; const my = ++turn; hush(); K.stop(); run(my, true); };
@@ -115,10 +122,11 @@ try {
   cv.addEventListener('pointerdown', (e) => { if (!e.isPrimary) return; if (body.dataset.scene === 'play') return K.down(e); drag = { x: e.clientX, y: e.clientY, p: pan, m: 0 }; try { cv.setPointerCapture(e.pointerId); } catch { /* 이미 뗀 손가락 */ } });
   cv.addEventListener('pointermove', (e) => { if (!drag || body.dataset.scene !== 'home') return; const dx = e.clientX - drag.x; drag.m = Math.max(drag.m, Math.hypot(dx, e.clientY - drag.y)); if (cam.aspect < 1 && drag.m > 10) { pan = THREE.MathUtils.clamp(drag.p - (dx / W) * 11, -12.5, 12.5); homeView(); } });
   cv.addEventListener('pointerup', (e) => { const d = drag; drag = null; if (!d || d.m > 24 || body.dataset.scene !== 'home') return; m2.set((e.clientX / W) * 2 - 1, 1 - (e.clientY / H) * 2); ray.setFromCamera(m2, cam); let b = null, bd = 1e9; for (const h of hits) if (ray.ray.intersectSphere(h.s, v)) { const q = v.distanceTo(cam.position); if (q < bd) { bd = q; b = h.id; } } for (const a of crew) if (a.q.visible && ray.ray.intersectSphere(new THREE.Sphere(a.p.clone().setY(a.p.y + a.S * 0.4), Math.max(0.4, a.S * 0.7)), v)) { const q = v.distanceTo(cam.position); if (q < bd) { bd = q; b = a.id; } } if (b) enter(GAMES.find((g) => HOME[g] === b)); }); cv.addEventListener('pointercancel', () => (drag = null));
-  const hint = $('#hint'); let hintT = 0; holdButton($('#gear'), () => { hint.classList.remove('on'); hush(); openParent(() => { sound.fade(1); }); }, () => { hint.classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => hint.classList.remove('on'), 3000); });
+  const reload = () => { hush(); stopSound(); location.reload(); }, tick = keepTime({ playing: () => $('#start').hidden && !$('#parent').open, calm: () => body.dataset.scene === 'home' && !talking, soon: () => say(BED.soon), end: (late) => { const s = body.dataset.scene; if ((s === 'home' && (!talking || late >= 60)) || (s === 'play' && late >= 300)) sleep(); }, reload });
+  const hint = $('#hint'); let hintT = 0; holdButton($('#gear'), () => { hint.classList.remove('on'); hush(); openParent(() => { if (night() && !day().asleep) return reload(); sound.fade(1); }); }, () => { hint.classList.add('on'); clearTimeout(hintT); hintT = setTimeout(() => hint.classList.remove('on'), 3000); });
 
-  window.forest = { K, store, enter, goHome, frame, cam, scene, r, crew, homes, comp, lighten, sound, lang, get turn() { return turn; }, get round() { return round; }, get lv() { return lv; }, get light() { return light; }, get dpr() { return dpr; }, set dpr(x) { fixed = true; dpr = x; size(); } };
+  window.forest = { tick, state, K, store, enter, goHome, frame, cam, scene, r, crew, homes, comp, lighten, sound, lang, get turn() { return turn; }, get round() { return round; }, get lv() { return lv; }, get light() { return light; }, get dpr() { return dpr; }, set dpr(x) { fixed = true; dpr = x; size(); } };
   frame(performance.now()); if (!(await voice)) $('#start p').textContent = '음성 파일을 받지 못했습니다. 인터넷 연결을 확인하고 새로 고쳐 주세요.'; await fonts; await drawn; await step(100); $('#start').classList.add('ready');
-  const play = () => { if (hub && !me) return toMarket(); wake(); sfx.tap(); $('#start').hidden = true; if (!inside) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); navigator.wakeLock?.request('screen').catch(() => {}); goHome('Welcome to the forest! Tap a friend to play.'); };
+  const play = () => { if (hub && !me) return toMarket(); wake(); sfx.tap(); $('#start').hidden = true; if (!inside) document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {}); navigator.wakeLock?.request('screen').then((l) => { const q = setInterval(() => { if (night()) { clearInterval(q); setTimeout(() => l.release().catch(() => {}), 90000); } }, 5000); }).catch(() => {}); if (tired()) { goHome(); sleep(); } else goHome('Welcome to the forest! Tap a friend to play.'); };
   $('#play').onclick = play; if (inside && me) play();
 } catch (e) { console.error(e); $('#start p').textContent = '3D 숲을 열지 못했습니다. 크롬이나 엣지를 최신 버전으로 바꾸고 다시 열어 주세요.'; }

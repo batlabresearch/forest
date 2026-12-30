@@ -5,6 +5,7 @@ import { say } from './voice.js';
 import { wake } from './sound.js';
 import { langRows, langTap, lang, setLang } from './lang.js';
 import { hub, me, toMarket } from './hub.js';
+import { day, LIMITS, setLimit, wakeUp } from './day.js';
 const dlg = document.getElementById('parent'), esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const seg = (id, list, val) => `<div class="seg" id="${id}" role="group">${list.map(([v, t]) => `<button type="button" data-v="${v}" aria-pressed="${v === val}">${t}</button>`).join('')}</div>`;
 const MIX = [0, '섞기'], LIST = [...AGES.map((t, i) => [i + 1, t]), MIX], show = (s) => (s === 0 ? 0 : Math.min(s, 2));
@@ -14,6 +15,7 @@ export function openParent(after) {
     const same = keys.every((k) => show(store.stage[k]) === show(store.stage[keys[0]])) ? show(store.stage[keys[0]]) : null, older = keys.some((k) => store.stage[k] > 2);
     dlg.innerHTML = `<div class="sheet"><header><h2>부모 화면</h2><button type="button" id="p-close">닫기</button></header>
     ${hub ? `<section><h3>아이디</h3><div class="row"><span><b>${esc(me?.name)}</b></span><button type="button" id="p-market">아이디 바꾸기</button></div><p>아이디는 Rabbit Market에서 한 번에 만들고 고칩니다. 다섯 앱이 같은 아이디를 씁니다. <strong>아래 설정은 이 아이디에만 적용됩니다.</strong></p></section>` : ''}
+    <section><h3>하루 사용 시간</h3>${seg('p-limit', LIMITS, store.limit)}<p>오늘 ${Math.round(day().used / 60)}분 썼습니다. 시간이 되어도 하던 놀이는 마친 뒤 숲속 친구들이 잠듭니다. 다음 날에는 처음부터 다시 셉니다.</p>${day().asleep ? '<div class="row"><span>지금은 자고 있습니다. 깨우면 5분 더 놉니다.</span><button type="button" id="p-wake">깨우기</button></div>' : ''}</section>
     <section><h3>나이별 단계</h3>${seg('p-age', LIST, same)}<p>나이를 누르면 다섯 놀이가 모두 그 단계로 바뀝니다. 놀이마다 따로 고를 수도 있습니다. 섞기로 두면 놀 때마다 두 단계 가운데 하나가 나옵니다. 만 5~7세 단계는 아직 없습니다.${older ? ' 지금은 만 5세 이상으로 골라 둔 놀이가 있어서 만 4세 놀이가 나옵니다.' : ''}</p>
     ${keys.map((k) => { const [name, what, list] = ABOUT[k], s = show(store.stage[k]); return `<div class="game"><div class="row"><span>${name}<small>${what}</small></span>${seg('s-' + k, LIST, s)}</div><p>${s ? list[s - 1] : list.join(' ')}</p><p class="count">지금까지 ${store.done[k]}번 놀았습니다.</p></div>`; }).join('')}</section>
     <section><h3>함께 하면 좋은 것</h3><p>놀이가 끝나면 앱이 집에서 해 볼 것을 하나 말해 줍니다. "토토는 왜 거기를 찾았을까?", "너라면 어떤 마음일까?"처럼 까닭을 물어봐 주시면 좋습니다. 틀려도 괜찮은 놀이입니다. 남의 생각을 짐작하는 일은 만 4세 앞뒤로 천천히 자라고, 아이마다 때가 많이 다릅니다. 이 놀이의 결과로 발달을 판단할 수는 없습니다.</p></section>
@@ -25,9 +27,9 @@ export function openParent(after) {
   dlg.onclick = async (e) => {
     const b = e.target.closest('button'); if (!b) return; const g = b.parentElement.id, v = b.dataset.v, again = () => { store.save(); const y = dlg.scrollTop; draw(); dlg.scrollTop = y; };
     if (b.id === 'p-close') return dlg.close(); if (b.id === 'p-market') { next = toMarket; return dlg.close(); }
-    if (langTap(b)) return again();
+    if (langTap(b)) return again(); if (b.id === 'p-wake') { wakeUp(); return again(); }
     if (b.dataset.l) { wake(); const now = lang.say, l = b.dataset.l; if (now !== l) lang.say = l; const p = say("Let's play together!"); await p; if (lang.say === l) lang.say = now; return; }
-    if (g === 'p-age') for (const k of keys) store.stage[k] = +v; else if (g.startsWith('s-')) store.stage[g.slice(2)] = +v; else if (g === 'p-sound') store.sound = v === 'true'; else return; again();
+    if (g === 'p-age') for (const k of keys) store.stage[k] = +v; else if (g.startsWith('s-')) store.stage[g.slice(2)] = +v; else if (g === 'p-limit') setLimit(+v); else if (g === 'p-sound') store.sound = v === 'true'; else return; again();
   };
   dlg.onclose = () => { dlg.innerHTML = ''; next?.(); after?.(); };
 }
